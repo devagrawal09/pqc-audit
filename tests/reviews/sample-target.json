@@ -1,0 +1,56 @@
+{
+  "reviewer": "upstream-sample-verifier",
+  "note": "Judgment copied from Factory-AI/migrate-post-quantum @ 6f636d23 examples/sample-output/findings.json (MIT) for the same location; unit renamed to this test's unit.",
+  "entries": [
+    {
+      "unit": "repo/sample-target",
+      "file": "src/exports/envelope.js",
+      "line": 8,
+      "title": "Partner shipment export is encrypted with ECDH on P-256",
+      "asset": {
+        "function": "public_key_encryption",
+        "algorithm": "ECDH P-256 (ephemeral sender, static recipient) with HKDF-SHA-256 and AES-256-GCM"
+      },
+      "on_by_default": true,
+      "blast_radius": {
+        "reach": "single_system",
+        "what_falls_next": [],
+        "stays_isolated": [
+          "API traffic and session tokens, which use other keys"
+        ],
+        "rationale": "The partner public key is used only by sealExport. Breaking it exposes the stored exports and nothing else in this repository."
+      },
+      "exposure": {
+        "harvest_now_decrypt_later": "yes",
+        "data_lifetime": "medium",
+        "key_lifetime": "unknown",
+        "reachability": "partner",
+        "rationale": "docs/data-handling.md: the export holds shipment records (names, addresses, phone numbers) kept for 7 years, and the file is uploaded to object storage the partner controls."
+      },
+      "control": "first_party",
+      "severity": {
+        "level": "high",
+        "rationale": "Classical-only public-key encryption protecting stored customer data, on the default path: every nightly export uses it."
+      },
+      "migration": {
+        "target": [
+          "ML-KEM-768 (FIPS 203), through a standard encryption format that the partner also supports, to be agreed with the partner"
+        ],
+        "approach": "add_pq_alongside_classical",
+        "steps": [
+          "Leave the bytes the partner reads today unchanged until the partner can read a new form",
+          "With the partner, choose a standard format that both sides' libraries support with ML-KEM or a standard hybrid",
+          "Reader first: the partner deploys reading of the new form; only then does the nightly job switch"
+        ],
+        "blockers": [
+          "The partner must agree the format and publish a post-quantum public key"
+        ],
+        "effort": "large",
+        "references": [
+          "FIPS 203"
+        ]
+      },
+      "confidence": "high"
+    }
+  ]
+}

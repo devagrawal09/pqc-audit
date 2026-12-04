@@ -1,0 +1,138 @@
+{
+  "pqc-cases": {
+    "found": [
+      {
+        "at": "src/aliased-signer.js:8",
+        "family": "ECDSA",
+        "key_bits": 256,
+        "determined": true
+      },
+      {
+        "at": "src/release-signer.ts:9",
+        "family": "EdDSA",
+        "key_bits": 256,
+        "determined": true
+      },
+      {
+        "at": "src/unguarded.ts:4",
+        "determined": false
+      },
+      {
+        "at": "src/config-alg.js:11",
+        "determined": false
+      }
+    ],
+    "rejected": [
+      "src/not-crypto.js:9"
+    ],
+    "textMatches": [
+      "rust/verify.rs:1"
+    ]
+  },
+  "sample-target": {
+    "review": "tests/reviews/sample-target.json",
+    "found": [
+      {
+        "at": "src/exports/envelope.js:8",
+        "family": "ECDH",
+        "key_bits": 256,
+        "determined": true,
+        "verdict": "confirmed"
+      },
+      {
+        "at": "src/auth/tokens.js:11",
+        "family": "RSA",
+        "determined": false
+      }
+    ],
+    "noFindingIn": [
+      "src/cache/key.js",
+      "src/mail/client.js"
+    ],
+    "textMatchFiles": [
+      "deploy/nginx.conf",
+      "deploy/sshd_config"
+    ]
+  },
+  "python-cases": {
+    "found": [
+      {
+        "at": "app/service.py:19",
+        "family": "RSA",
+        "key_bits": 3072,
+        "determined": true
+      },
+      {
+        "at": "app/service.py:23",
+        "family": "ECDSA",
+        "key_bits": 384,
+        "determined": true
+      },
+      {
+        "at": "app/service.py:27",
+        "family": "EdDSA",
+        "key_bits": 256,
+        "determined": true
+      },
+      {
+        "at": "app/service.py:31",
+        "family": "ECDSA",
+        "key_bits": 256,
+        "determined": true
+      },
+      {
+        "at": "app/service.py:35",
+        "determined": false
+      },
+      {
+        "at": "app/service.py:43",
+        "family": "RSA",
+        "determined": false
+      },
+      {
+        "at": "app/service.py:52",
+        "family": "RSA",
+        "determined": false
+      },
+      {
+        "at": "app/service.py:60",
+        "family": "RSA",
+        "determined": false
+      }
+    ],
+    "rejected": [
+      "app/service.py:47"
+    ],
+    "noFinding": [
+      "app/service.py:39",
+      "app/service.py:56"
+    ]
+  },
+  "coverage-cases": {
+    "noFindings": true,
+    "textMatchFiles": [
+      "go/main.go",
+      "java/Signer.java",
+      "rust/lib.rs",
+      "deploy/nginx.conf",
+      "deploy/sshd_config",
+      "scripts/make-cert.sh",
+      "infra/main.tf"
+    ],
+    "keyFilesNamed": [
+      ".env",
+      "deploy/server.pem"
+    ],
+    "neverOpened": [
+      ".env",
+      "deploy/server.pem"
+    ],
+    "languages": {
+      "Kotlin": "not covered",
+      "C": "not covered",
+      "Go": "text match",
+      "Java": "text match",
+      "Rust": "text match"
+    }
+  }
+}

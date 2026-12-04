@@ -1,0 +1,12 @@
+# name	repo	commit	set
+# One more dev target, a private application repository (5,053 files), was used for scoring and timing; it is not listed here.
+codemod	https://github.com/codemod/codemod.git	78bdb91697d0c737c6e7cc009656e4158b817904	dev
+sigstore-js	https://github.com/sigstore/sigstore-js.git	91f94d5a5e16d9e047e72af440fb299f1905a43b	dev
+python-tuf	https://github.com/theupdateframework/python-tuf.git	e7cfe1104beb45a385158b115347ca98133f7dbe	dev
+cargo-binstall	https://github.com/cargo-bins/cargo-binstall.git	eb767c8a6ccf6052ec83385229987e60bebb27cd	dev
+fastapi-template	https://github.com/fastapi/full-stack-fastapi-template.git	856b271bf0a694ad4f927353a6bde1f379ef072b	heldout
+hackathon-starter	https://github.com/sahat/hackathon-starter.git	82588b5aec19e6a2a43bee2003ea80895d5f7159	heldout
+gws-cli	https://github.com/googleworkspace/cli.git	8e945eed02a8230af122ec6247cc218d28c1f1ce	heldout
+neg-crypto-js	https://github.com/brix/crypto-js.git	ac34a5a584337b33a2e567f50d96819a96ac44bf	negative
+neg-MACs	https://github.com/RustCrypto/MACs.git	753c4b6c040989f3f68672991fe7c87cf528f564	negative
+neg-cookie-parser	https://github.com/expressjs/cookie-parser.git	1f2a3a2037c4efe01605e064e7cc326008be7287	negative

@@ -1,0 +1,12 @@
+target	commit	run1_s	run2_s	peak_rss_mib	identical	untouched	output_bytes
+neg-cookie-parser	1f2a3a20	0.4	0.4	50	yes	yes	20271
+neg-crypto-js	ac34a5a5	0.5	0.5	66	yes	yes	153332
+neg-MACs	753c4b6c	0.4	0.4	51	yes	yes	45116
+python-tuf	e7cfe110	2.5	2.7	412	yes	yes	136804
+sigstore-js	91f94d5a	1.6	1.6	105	yes	yes	1006467
+cargo-binstall	eb767c8a	1.1	1.1	90	yes	yes	144937
+fastapi-template	856b271b	2.3	2.3	296	NO	yes	139407
+hackathon-starter	82588b5a	1.1	1.2	72	yes	yes	77199
+gws-cli	8e945eed	1.2	1.1	58	yes	yes	101200
+codemod	78bdb916	5.9	5.7	172	yes	yes	659863
+private-app	-	36.4	45.2	349	NO	yes	1464876

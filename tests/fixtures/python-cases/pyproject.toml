@@ -1,0 +1,4 @@
+[project]
+name = "python-cases"
+version = "0.0.0"
+dependencies = ["cryptography", "pyjwt", "boto3"]

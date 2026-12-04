@@ -1,0 +1,6 @@
+# Bastion host for operators.
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org
+PasswordAuthentication no
+PubkeyAuthentication yes
