@@ -21,8 +21,7 @@ commit and see what changes.
 
 ```bash
 git clone https://github.com/devagrawal09/pqc-audit && cd pqc-audit
-npx codemod@2.0.0 workflow run -w workflow.ts -t /path/to/repo \
-  --dry-run --no-interactive --format jsonl --disable-analytics > run.jsonl
+npx codemod@2.0.0 workflow run -w workflow.ts -t /path/to/repo --format jsonl > run.jsonl
 node tools/split.mjs run.jsonl out/      # out/findings.json, out/REPORT.md, out/cbom.json
 ```
 

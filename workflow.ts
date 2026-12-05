@@ -31,7 +31,7 @@
  * tables are written from each library's documented API.
  *
  * ```
- * npx codemod@2.0.0 workflow run -w workflow.ts -t <repo> --dry-run --no-interactive --format jsonl \
+ * npx codemod@2.0.0 workflow run -w workflow.ts -t <repo> --format jsonl \
  *   [--param name=<repo name>] [--param format=factory] [--param review=<path in repo>]
  * ```
  */
