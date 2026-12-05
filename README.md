@@ -19,14 +19,28 @@ commit and see what changes.
 
 ## Quick start
 
+The workflow is published to the Codemod registry as
+[`@codemod/pqc-audit`](https://app.codemod.com/registry/@codemod/pqc-audit). Run it from inside the repository
+you want to scan:
+
 ```bash
-git clone https://github.com/devagrawal09/pqc-audit && cd pqc-audit
-npx codemod@2.0.0 workflow run -w workflow.ts -t /path/to/repo --format jsonl > run.jsonl
-node tools/split.mjs run.jsonl out/      # out/findings.json, out/REPORT.md, out/cbom.json
+cd your-repo
+npx codemod@2.0.0 @codemod/pqc-audit --format jsonl > ../run.jsonl
+```
+
+The output goes next to the repository, not into it, so it is not scanned or committed.
+
+Optional: for `out/REPORT.md`, `out/findings.json` and `out/cbom.json`, clone this repository next to yours and
+split the output:
+
+```bash
+cd .. && git clone https://github.com/devagrawal09/pqc-audit && cd pqc-audit
+node tools/split.mjs ../run.jsonl out/
 ```
 
 Requires Node.js 18 or later. The result is the run's output (`run_finished.output` in the JSONL).
-`tools/split.mjs` writes it as files, outside the target. Keep the output private: it is a map of where your
+`tools/split.mjs` writes it as files, outside the target. From a clone you can also run the workflow file
+directly: `npx codemod@2.0.0 workflow run -w workflow.ts -t /path/to/repo --format jsonl > run.jsonl`. Keep the output private: it is a map of where your
 cryptography is weakest.
 
 Parameters (all optional, `--param key=value`):

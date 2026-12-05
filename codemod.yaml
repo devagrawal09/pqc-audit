@@ -1,0 +1,19 @@
+schema_version: "1.0"
+
+name: "@codemod/pqc-audit"
+version: "1.0.0"
+description: "Read-only inventory of public-key crypto (RSA, ECDSA, ECDH, ...) for post-quantum migration: findings, a report and a CBOM"
+author: "Codemod"
+license: "MIT"
+workflow: "workflow.ts"
+repository: "https://github.com/devagrawal09/pqc-audit"
+category: "analysis"
+
+targets:
+  languages: ["typescript", "javascript", "python", "rust", "go", "java"]
+
+keywords: ["security", "code-mining", "post-quantum", "crypto"]
+
+registry:
+  access: "public"
+  visibility: "public"
