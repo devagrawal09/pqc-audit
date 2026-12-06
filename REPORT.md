@@ -120,7 +120,7 @@ calls in files that use a crypto crate (still text matches).
   evidence is redacted (long strings, key-like runs, PEM blocks). A leak scan (`eval/leak-scan.mjs`) of all 22
   release outputs against 4,145 key-like literals taken from the targets' own files, plus PEM and JWT shapes,
   found **0 hits**.
-- **Factory format:** with `--param format=factory`, findings and the coverage ledger pass the pinned upstream
+- **Factory format:** the findings and coverage ledger (`pqc-report/factory/`, written on every run) pass the pinned upstream
   validators on all 11 targets and all 4 fixtures.
 
 ## Runtime

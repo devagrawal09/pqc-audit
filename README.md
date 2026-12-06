@@ -3,10 +3,10 @@
 Find where a repository uses public-key cryptography that a large quantum computer would break (RSA, ECDSA,
 EdDSA, ECDH, finite-field Diffie-Hellman, DSA), and see how much of each use the code itself decides.
 
-It is one read-only [Codemod](https://codemod.com) workflow, [`workflow.ts`](workflow.ts), that runs on the
-published `codemod@2.0.0` engine. There is no AI and no network step. It does not write to your repository,
-and it names key and secret files without opening them. Two runs on the same commit give the same
-findings.
+It is one [Codemod](https://codemod.com) workflow, [`workflow.ts`](workflow.ts), that runs on the
+`codemod@2.0.0` engine. It never changes your existing files; it adds its report under `pqc-report/`. There is
+no AI and no network step, and it names key and secret files without opening them. Two runs on the same commit
+give the same report, byte for byte.
 
 ## Why now
 
@@ -25,23 +25,25 @@ you want to scan:
 
 ```bash
 cd your-repo
-npx codemod@2.0.0 @codemod/pqc-audit --format jsonl > ../run.jsonl
+npx codemod@next @codemod/pqc-audit
 ```
 
-The output goes next to the repository, not into it, so it is not scanned or committed.
+Then open `pqc-report/report.html`. The terminal shows a one-line summary, for example
+`6 need validation, 0 confirmed, 0 rejected · ECDH 4, RSA 2 · 6 text matches · open pqc-report/report.html`.
 
-Optional: for `out/REPORT.md`, `out/findings.json` and `out/cbom.json`, clone this repository next to yours and
-split the output:
+Requires Node.js 18 or later and a git repository. Run it again any time: it rewrites the files in
+`pqc-report/` and never scans them. `pqc-report/` is safe to commit, so you can track how the inventory changes
+from one commit to the next. If you keep it out of git instead, don't list it in `.gitignore`: in codemod 2.0 a
+workflow can't rewrite files `.gitignore` hides, so the run stops and asks you to delete the folder.
 
-```bash
-cd .. && git clone https://github.com/devagrawal09/pqc-audit && cd pqc-audit
-node tools/split.mjs ../run.jsonl out/
-```
+Codemod checks for uncommitted changes before a workflow writes. If your working tree has any (this includes an
+uncommitted `pqc-report/` from an earlier run, when the new report differs), a run in a terminal asks first, and
+an unattended one stops without writing. Add `--allow-dirty` to go ahead: this workflow still only writes under
+`pqc-report/`.
 
-Requires Node.js 18 or later. The result is the run's output (`run_finished.output` in the JSONL).
-`tools/split.mjs` writes it as files, outside the target. From a clone you can also run the workflow file
-directly: `npx codemod@2.0.0 workflow run -w workflow.ts -t /path/to/repo --format jsonl > run.jsonl`. Keep the output private: it is a map of where your
-cryptography is weakest.
+Keep the report private (if you commit it, keep that repository private): it is a map of where your cryptography is weakest.
+
+From a clone you can also run the workflow file directly: `npx codemod@next workflow run -w workflow.ts -t /path/to/repo`.
 
 Parameters (all optional, `--param key=value`):
 
@@ -49,27 +51,30 @@ Parameters (all optional, `--param key=value`):
 |---|---|
 | `name` | repository name in the report (default: the target directory's name) |
 | `unit` | coverage unit id (default `repo/<name>`) |
-| `format=factory` | also write findings and a coverage ledger in the [Factory-AI/migrate-post-quantum](https://github.com/Factory-AI/migrate-post-quantum) schema (`out/factory/`) |
 | `review` | path, inside the target, of a review file (default `.pqc-review.json` when present) |
 | `reviewJson` | the review entries inline, as JSON |
 | `exclude` | extra globs to leave out |
 | `asOf` | a date for the CBOM timestamp (left out by default so two runs are byte-identical) |
+| `output=full` | make the run's output (`--format jsonl`: `run_finished.output`) the whole result instead of the summary |
 
 ## Outputs
 
+All in `pqc-report/`:
+
 | File | What |
 |---|---|
-| `out/findings.json` | every finding, rejected lookalike, text match and listing, with the chain of hops that resolved each call |
-| `out/REPORT.md` | a readable summary: findings, why each is not confirmed, how each call was resolved, coverage |
-| `out/cbom.json` | a CycloneDX cryptographic bill of materials |
-| `out/factory/findings.json`, `coverage-ledger.json` | with `--param format=factory`: the same findings in the Factory skill's schema |
+| `report.html` | one self-contained page (works offline): counts, and the findings in a table you can filter by text and verdict; click a row for how the call was resolved and what blocks a confirmed verdict |
+| `findings.json` | every finding, rejected lookalike, text match and listing, with the chain of hops that resolved each call |
+| `REPORT.md` | a readable summary: findings, why each is not confirmed, how each call was resolved, coverage |
+| `cbom.json` | a CycloneDX cryptographic bill of materials |
+| `factory/findings.json`, `factory/coverage-ledger.json` | the same findings in the Factory skill's schema |
 
 The Factory output passes that project's own validators, pinned in `vendor/`:
 
 ```bash
-node vendor/upstream-6f636d23/skills/migrate-post-quantum/validate-findings.cjs out/factory/findings.json
+node vendor/upstream-6f636d23/skills/migrate-post-quantum/validate-findings.cjs pqc-report/factory/findings.json
 node vendor/upstream-6f636d23/skills/migrate-post-quantum/validate-coverage-ledger.cjs \
-  out/factory/coverage-ledger.json --findings out/factory/findings.json
+  pqc-report/factory/coverage-ledger.json --findings pqc-report/factory/findings.json
 ```
 
 So an agent running that skill can start from this inventory and do the judgment and follow-up.
@@ -95,8 +100,8 @@ So an agent running that skill can start from this inventory and do the judgment
    never become findings.
 7. **Read the optional review file that rates confirmed findings.**
 
-Then the workflow sorts everything, gives verdicts and writes the report, the CBOM and (optionally) the
-Factory output.
+Then the workflow sorts everything, gives verdicts and writes `pqc-report/`: the HTML and markdown reports,
+the findings, the CBOM and the Factory output.
 
 ## Verdicts
 
@@ -158,8 +163,7 @@ Two scope rules:
 | Path | What |
 |---|---|
 | `workflow.ts` | the workflow (one file, imports only `codemod/*`) |
-| `tools/split.mjs` | writes a run's output as files |
-| `tests/run.mjs`, `tests/expect.json`, `tests/fixtures/` | fixture tests: each fixture twice, identical output, untouched copy, validators, expectations |
+| `tests/run.mjs`, `tests/expect.json`, `tests/fixtures/` | fixture tests: each fixture twice (dry runs), identical output, untouched copy, validators, expectations |
 | `eval/` | evaluation scripts: clone the public targets, run them, score against answer keys, leak scan |
 | `results/` | the aggregate numbers `REPORT.md` quotes |
 | `vendor/upstream-6f636d23/` | Factory-AI/migrate-post-quantum validators, schema and patterns at `6f636d23`, with its LICENSE and NOTICE |

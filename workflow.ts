@@ -19,11 +19,12 @@
  * optional review file supplies the severity; otherwise `needs_validation`. A call that only looks
  * like crypto and resolves to the repository's own code is `rejected`. Evidence level is always `code`.
  *
- * Nothing is written to the target, nothing is fetched, no AI is asked, no environment is read, and key
- * or secret files are listed by name and never opened. The result is the run's output
- * (`run_finished.output` with `--format jsonl`): our findings JSON, a markdown report and a CycloneDX
- * CBOM; with `--param format=factory` also findings and a coverage ledger in the schema of
- * Factory-AI/migrate-post-quantum.
+ * It never changes a file that is already in the target: it only adds its report under `pqc-report/`
+ * (`report.html`, `REPORT.md`, `findings.json`, a CycloneDX `cbom.json`, and in `factory/` findings
+ * and a coverage ledger in the schema of Factory-AI/migrate-post-quantum), and on a later run rewrites
+ * those files. Nothing is fetched, no AI is asked, no environment is read, key or
+ * secret files are listed by name and never opened, and `pqc-report/` itself is never scanned. The
+ * run's output is a short summary (`--param output=full` returns the whole result instead).
  *
  * The first-pass line patterns, the library lists and the findings and ledger schema come from
  * [Factory-AI/migrate-post-quantum](https://github.com/Factory-AI/migrate-post-quantum) at
@@ -31,13 +32,13 @@
  * tables are written from each library's documented API.
  *
  * ```
- * npx codemod@2.0.0 workflow run -w workflow.ts -t <repo> --format jsonl \
- *   [--param name=<repo name>] [--param format=factory] [--param review=<path in repo>]
+ * cd <repo> && npx codemod@next @codemod/pqc-audit \
+ *   [--param name=<repo name>] [--param review=<path in repo>]
  * ```
  */
 import { parse } from "codemod/ast-grep";
 import { files } from "codemod/files";
-import { forEachFile, step, type WorkflowContext } from "codemod/workflow";
+import { fail, forEachFile, step, type WorkflowContext } from "codemod/workflow";
 
 /** Parameters, all optional. */
 interface Params {
@@ -45,8 +46,8 @@ interface Params {
   name?: string;
   /** Coverage unit id in the Factory format. Default: `repo/<name>`. */
   unit?: string;
-  /** `default` (findings JSON, report, CBOM) or `factory` (adds the Factory-AI findings and ledger). */
-  format?: string;
+  /** `summary` (default): the run's output is a short summary. `full`: the whole result, for scripts and tests. */
+  output?: string;
   /** Path, inside the target, of a review file that rates code-determined findings. Default: `.pqc-review.json` when present. */
   review?: string;
   /** Review entries given inline, as JSON, instead of a file. */
@@ -65,12 +66,11 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   const params = ctx.params ?? {};
   const name = String(params.name ?? ctx.target.split(/[\\/]/).filter(Boolean).pop() ?? "target");
   const unit = String(params.unit ?? `repo/${name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`);
-  const format = String(params.format ?? "default");
   const userExclude = params.exclude === undefined ? [] : Array.isArray(params.exclude) ? params.exclude.map(String) : [String(params.exclude)];
-  const neverOpen = [...SECRET_AND_KEY_GLOBS, ...IGNORED_DIRECTORY_GLOBS, ...userExclude];
+  const neverOpen = [...SECRET_AND_KEY_GLOBS, ...IGNORED_DIRECTORY_GLOBS, `${REPORT_DIR}/**`, ...userExclude];
 
   const listing = await step("List every file, and name the key and secret files without opening them", () => {
-    const all = files.list("**/*").filter((path) => !isIgnoredDirectory(path)).sort();
+    const all = files.list("**/*").filter((path) => !isIgnoredDirectory(path) && !path.startsWith(`${REPORT_DIR}/`)).sort();
     const keyAndSecretFiles = all
       .filter((path) => isSecretFile(path) || isKeyFile(path))
       .map((path) => ({ file: path, kind: isSecretFile(path) ? "secret file (by name)" : "key, certificate or keystore file (by name)" }));
@@ -127,9 +127,58 @@ export default async function pqcAudit(ctx: WorkflowContext<Params>) {
   const report = renderReport(audit, params.asOf ?? null);
   const cbom = renderCbom(audit, params.asOf ?? null);
   const result: Record<string, unknown> = { ...audit, report, cbom };
-  if (format === "factory") result.factory = renderFactory(audit);
-  return JSON.parse(JSON.stringify(result));
+  result.factory = renderFactory(audit);
+  const full = JSON.parse(JSON.stringify(result));
+
+  // The report files. Only paths under pqc-report/ are ever written: existing ones are rewritten
+  // (forEachFile + file.write), missing ones created (files.create). Nothing else in the target changes.
+  const { report: _report, cbom: _cbom, factory, ...findings } = full;
+  const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+  const outputs: Record<string, string> = {
+    [`${REPORT_DIR}/report.html`]: renderHtml(full),
+    [`${REPORT_DIR}/REPORT.md`]: report,
+    [`${REPORT_DIR}/findings.json`]: json(findings),
+    [`${REPORT_DIR}/cbom.json`]: json(full.cbom),
+  };
+  outputs[`${REPORT_DIR}/factory/findings.json`] = json(factory.findings);
+  outputs[`${REPORT_DIR}/factory/coverage-ledger.json`] = json(factory.ledger);
+  await step(
+    `Update the report files already in ${REPORT_DIR}/`,
+    forEachFile({ include: [`${REPORT_DIR}/**`] }, (file) => {
+      const want = outputs[file.path];
+      if (want === undefined || file.text === want) return undefined;
+      file.write(want);
+      return file.path;
+    }),
+  );
+  const written = await step(`Write the report files that are not in ${REPORT_DIR}/ yet`, () => {
+    const stale: string[] = [];
+    for (const [path, text] of Object.entries(outputs)) {
+      if (!files.exists(path)) files.create(path, text);
+      else if (files.read(path) !== text) stale.push(path);
+    }
+    return { stale };
+  });
+
+  const s = full.summary;
+  const summary = {
+    confirmed: s.findings.confirmed,
+    needsValidation: s.findings.needs_validation,
+    rejected: s.findings.rejected,
+    byFamily: s.byFamily,
+    textMatches: s.textMatches,
+    report: `${REPORT_DIR}/report.html`,
+  };
+  if (written.stale.length) {
+    fail(`could not update ${written.stale.join(", ")}: is ${REPORT_DIR}/ in your .gitignore? In codemod 2.0 a workflow cannot rewrite files .gitignore hides: take it out of .gitignore, or delete ${REPORT_DIR}/, and run again`, { output: summary });
+  }
+  const families = Object.entries(s.byFamily).map(([k, n]) => `${k} ${n}`).join(", ") || "no public-key use found";
+  console.log(`${s.findings.needs_validation} need validation, ${s.findings.confirmed} confirmed, ${s.findings.rejected} rejected · ${families} · ${s.textMatches} text matches · open ${REPORT_DIR}/report.html`);
+  return params.output === "full" ? full : summary;
 }
+
+/** Where the report goes, in the target. Never scanned. */
+const REPORT_DIR = "pqc-report";
 
 /* ================================================================================================ */
 /* Files: what is read, what is never opened, what is ignored                                       */
@@ -3604,4 +3653,132 @@ function renderFactory(audit: Audit) {
     ].map(([coverage_id, kind, area, name]) => ({ coverage_id, kind, area, name, status: "out_of_scope", agent_id: null, starting_points: [], companions: [], reviewed: [], checks: [], result_fingerprints: [], unresolved: ["Out of scope: this workflow audits repository code only (no live systems, infrastructure or vendors)"] })),
   ].sort((a, b) => (a.coverage_id < b.coverage_id ? -1 : 1));
   return { findings: records.sort((a: any, b: any) => (a.fingerprint < b.fingerprint ? -1 : 1)), ledger, attribution: "Schema of Factory-AI/migrate-post-quantum @ 6f636d23bbcb2585ba2bcef72fcd117725a4a403, MIT License, Copyright (c) Factory AI" };
+}
+
+/* ================================================================================================ */
+/* report.html: one self-contained page (no external assets), light and dark                        */
+/* ================================================================================================ */
+
+/** Escape text for HTML content and attribute values. */
+function esc(v: unknown): string {
+  return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+const HTML_STYLE = `
+:root{color-scheme:light dark;--bg:#fff;--fg:#0a0a0a;--muted:#6b6b6b;--line:#e6e6e6;--card:#fafafa;--hover:#f4f4f4;--accent:#0a0a0a;--chip:#f0f0f0;
+--nv:#8a5a00;--nv-bg:#fff4d6;--ok:#b42318;--ok-bg:#fee4e2;--rj:#555;--rj-bg:#ededed}
+@media (prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#f2f2f2;--muted:#9a9a9a;--line:#262626;--card:#121212;--hover:#171717;--accent:#d6ff62;--chip:#1c1c1c;
+--nv:#ffd27a;--nv-bg:#3a2a05;--ok:#ffb4ab;--ok-bg:#4a1410;--rj:#bbb;--rj-bg:#262626}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:40px 24px 64px}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;letter-spacing:.02em}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+h1{font-size:28px;line-height:1.2;margin:10px 0 4px;letter-spacing:-.02em}
+.sub{color:var(--muted);margin:0 0 28px;max-width:760px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px}
+.card{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:14px 16px}
+.card .n{font-size:26px;font-weight:600;letter-spacing:-.02em}
+.card .l{color:var(--muted);font-size:12.5px}
+.fams{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 32px;color:var(--muted);font-size:13px;align-items:center}
+.chip{background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--fg)}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input{flex:1;min-width:220px}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+table{width:100%;border-collapse:collapse;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th{text-align:left;font-weight:500;color:var(--muted);font-size:12.5px;background:var(--card);border-bottom:1px solid var(--line);padding:10px 12px}
+td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}
+tr.row{cursor:pointer}
+tr.row:hover td{background:var(--hover)}
+tr.row td:first-child{white-space:nowrap}
+.tw{display:inline-block;width:14px;color:var(--muted);transition:transform .1s}
+tr.row[aria-expanded=true] .tw{transform:rotate(90deg)}
+tr.more td{border-top:0;background:var(--card);padding:6px 12px 16px 38px}
+tr.more h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:10px 0 4px;font-weight:500}
+ol,ul{margin:0;padding-left:20px}
+li{margin:2px 0}
+.v{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:500;white-space:nowrap}
+.v-needs_validation{color:var(--nv);background:var(--nv-bg)}
+.v-confirmed{color:var(--ok);background:var(--ok-bg)}
+.v-rejected{color:var(--rj);background:var(--rj-bg)}
+.muted{color:var(--muted)}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:24px;color:var(--muted);text-align:center}
+footer{margin-top:28px;color:var(--muted);font-size:12.5px}
+footer a{color:inherit}
+`;
+
+const HTML_SCRIPT = `
+(function(){
+  var q=document.getElementById("q"),v=document.getElementById("v"),n=document.getElementById("shown");
+  var rows=[].slice.call(document.querySelectorAll("tr.row"));
+  function apply(){
+    var t=q.value.trim().toLowerCase(),w=v.value,c=0;
+    rows.forEach(function(r){
+      var ok=(!w||r.getAttribute("data-verdict")===w)&&(!t||r.getAttribute("data-text").indexOf(t)!==-1);
+      r.hidden=!ok;var m=r.nextElementSibling;m.hidden=!ok||r.getAttribute("aria-expanded")!=="true";if(ok)c++;
+    });
+    n.textContent=c+" of "+rows.length;
+  }
+  function toggle(r){var o=r.getAttribute("aria-expanded")==="true";r.setAttribute("aria-expanded",o?"false":"true");r.nextElementSibling.hidden=o;}
+  rows.forEach(function(r){
+    r.addEventListener("click",function(){toggle(r);});
+    r.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle(r);}});
+  });
+  q.addEventListener("input",apply);v.addEventListener("change",apply);apply();
+})();
+`;
+
+/** The HTML report: counts, then the findings, filterable by text and verdict, each with its hop chain and blockers. */
+function renderHtml(full: any): string {
+  const s = full.summary;
+  const findings: any[] = full.findings ?? [];
+  const verdictLabel: Record<string, string> = { confirmed: "confirmed", needs_validation: "needs validation", rejected: "rejected" };
+  const at = (h: any) => `${h.file}:${h.line}`;
+  const card = (n: unknown, label: string) => `<div class="card"><div class="n">${esc(n)}</div><div class="l">${esc(label)}</div></div>`;
+  const families = Object.entries(s.byFamily ?? {});
+  const rows = findings.map((f) => {
+    const a = f.asset ?? {};
+    const where = `${f.file}:${f.line}`;
+    const lib = f.api ?? f.library ?? f.callee ?? "";
+    const bits = a.key_bits ?? null;
+    const how: any[] = f.how ?? [];
+    const blockers: string[] = f.blockers ?? [];
+    const text = [where, lib, f.callee, a.family, a.algorithm, a.curve, bits, verdictLabel[f.verdict] ?? f.verdict].filter((x) => x !== null && x !== undefined).join(" ").toLowerCase();
+    const more = [
+      `<h3>How it was resolved</h3>`,
+      how.length ? `<ol>${how.map((h) => `<li><code>${esc(at(h))}</code> <span class="muted">·</span> <code>${esc(h.what)}</code></li>`).join("")}</ol>` : `<p class="muted">No hops recorded.</p>`,
+      `<h3>Blockers</h3>`,
+      blockers.length ? `<ul>${blockers.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : `<p class="muted">None: the code fixes what this finding needs.</p>`,
+      f.reach && f.reach.count ? `<h3>Reach</h3><p><code>${esc(f.reach.function)}</code> is used ${esc(f.reach.count)} time(s)${f.reach.sites?.length ? `: ${f.reach.sites.map((x: any) => `<code>${esc(at(x))}</code>`).join(", ")}` : ""}</p>` : "",
+    ].join("");
+    return [
+      `<tr class="row" tabindex="0" aria-expanded="false" data-verdict="${esc(f.verdict)}" data-text="${esc(text)}">`,
+      `<td><span class="tw">›</span><code>${esc(where)}</code></td>`,
+      `<td><code>${esc(lib)}</code></td>`,
+      `<td>${esc(a.algorithm ?? "—")}${a.family && a.family !== "unknown" ? ` <span class="muted">(${esc(a.family)})</span>` : ""}</td>`,
+      `<td>${bits === null ? `<span class="muted">not fixed</span>` : esc(bits)}</td>`,
+      `<td><span class="v v-${esc(f.verdict)}">${esc(verdictLabel[f.verdict] ?? f.verdict)}</span></td>`,
+      `</tr>`,
+      `<tr class="more" hidden><td colspan="5">${more}</td></tr>`,
+    ].join("");
+  });
+  const L: string[] = [];
+  L.push(`<!doctype html>`, `<html lang="en">`, `<head>`, `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`);
+  L.push(`<title>PQC audit: ${esc(full.scope?.name)}</title>`, `<style>${HTML_STYLE}</style>`, `</head>`, `<body>`, `<main>`);
+  L.push(`<div class="brand"><span class="dot"></span><span>@codemod/pqc-audit</span></div>`);
+  L.push(`<h1>Public-key crypto audit: ${esc(full.scope?.name)}</h1>`);
+  L.push(`<p class="sub">Where this repository uses RSA, ECDSA, EdDSA, ECDH, DH or DSA, the algorithms a large quantum computer breaks, and how much of each use the code itself decides. Code only: nothing was observed on a running system and no key material was read. This is not a certification.</p>`);
+  L.push(`<div class="cards">`, card(s.findings.needs_validation, "needs validation"), card(s.findings.confirmed, "confirmed"), card(s.findings.rejected, "rejected (not crypto)"), card(s.codeDetermined, "code fixes algorithm and key size"), card(s.textMatches, "text matches, not verified"), `</div>`);
+  L.push(`<div class="fams"><span>By family</span>${families.length ? families.map(([k, n]) => `<span class="chip">${esc(k)} ${esc(n)}</span>`).join("") : `<span>none</span>`}</div>`);
+  if (!findings.length) {
+    L.push(`<div class="empty">No public-key use was found by the semantic checks. Read the text matches and coverage in <a href="REPORT.md">REPORT.md</a> before concluding anything.</div>`);
+  } else {
+    L.push(`<div class="bar"><input id="q" type="search" placeholder="Filter by file, library, algorithm…" aria-label="Filter findings"><select id="v" aria-label="Verdict"><option value="">All verdicts</option>${["needs_validation", "confirmed", "rejected"].map((v) => `<option value="${v}">${verdictLabel[v]}</option>`).join("")}</select><span class="muted" id="shown" style="align-self:center"></span></div>`);
+    L.push(`<table>`, `<thead><tr><th>Where</th><th>Library / API</th><th>Algorithm</th><th>Key size</th><th>Verdict</th></tr></thead>`, `<tbody>`, ...rows, `</tbody>`, `</table>`);
+  }
+  L.push(`<footer>Click a row for how the call was resolved and what blocks a confirmed verdict. Text matches, lookalikes, dependencies and coverage are in <a href="REPORT.md">REPORT.md</a>; everything is in <a href="findings.json">findings.json</a> and <a href="cbom.json">cbom.json</a>. Made by <code>@codemod/pqc-audit</code>, based on Factory-AI/migrate-post-quantum @ 6f636d23 (MIT).</footer>`);
+  L.push(`</main>`, findings.length ? `<script>${HTML_SCRIPT}</script>` : "", `</body>`, `</html>`, "");
+  return L.join("\n");
 }

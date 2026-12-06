@@ -24,7 +24,7 @@ for name in "${names[@]}"; do
   rss=0
   for i in 1 2; do
     s=$(date +%s.%N 2>/dev/null || date +%s)
-    /usr/bin/time -l "$ROOT/eval/run-one.sh" "${WORKFLOW:-$ROOT/workflow.ts}" "$t" "$out/run$i.jsonl" --param "name=$name" --param format=factory 2>"$out/time$i.txt" >/dev/null
+    /usr/bin/time -l "$ROOT/eval/run-one.sh" "${WORKFLOW:-$ROOT/workflow.ts}" "$t" "$out/run$i.jsonl" --param "name=$name" 2>"$out/time$i.txt" >/dev/null
     e=$(date +%s.%N 2>/dev/null || date +%s)
     times+=("$(node -e "console.log((${e}-${s}).toFixed(1))")")
     r=$(awk '/maximum resident set size/ {print $1}' "$out/time$i.txt")

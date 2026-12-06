@@ -1,7 +1,7 @@
 // node tests/run.mjs [--workflow <workflow.ts>]
 //
 // Runs the workflow on each fixture in tests/fixtures (a fresh one-commit git copy under .work), twice,
-// with --param format=factory, and checks:
+// as a dry run whose output is the whole result (eval/run-one.sh), and checks:
 //   - both runs succeed and give identical output; the fixture copy is untouched (git status, HEAD)
 //   - the Factory-AI findings and coverage ledger pass the pinned upstream validators (6f636d23)
 //   - the expectations in tests/expect.json (found / determined / family / bits / verdict, rejected,
@@ -44,7 +44,7 @@ for (const [name, exp] of Object.entries(expectations)) {
   const runs = [1, 2].map((i) => {
     const out = join(repo, ".work/tests", `${name}.${i}.jsonl`);
     try {
-      execFileSync(join(repo, "eval/run-one.sh"), [workflow, dir, out, "--param", `name=${name}`, "--param", "format=factory"], { stdio: "pipe" });
+      execFileSync(join(repo, "eval/run-one.sh"), [workflow, dir, out, "--param", `name=${name}`], { stdio: "pipe" });
     } catch {}
     return output(out);
   });
