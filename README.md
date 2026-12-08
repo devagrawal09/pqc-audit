@@ -1,5 +1,10 @@
 # pqc-audit
 
+> **pqc-audit 2.0 has moved to codemod-models:**
+> [github.com/devagrawal09/codemod-models/tree/main/packages/pqc-audit](https://github.com/devagrawal09/codemod-models/tree/main/packages/pqc-audit).
+> 2.0.0 (publishing with Codemod 2.2) runs on Codemod 2.2 and adds dataflow, types and reach through library
+> models. Same command: `npx codemod@next @codemod/pqc-audit`. This repo keeps the 1.x code for reference.
+
 Find where a repository uses public-key cryptography that a large quantum computer would break (RSA, ECDSA,
 EdDSA, ECDH, finite-field Diffie-Hellman, DSA), and see how much of each use the code itself decides.
 
